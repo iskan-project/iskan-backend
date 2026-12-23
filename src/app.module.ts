@@ -1,4 +1,5 @@
 import { FavoritesModule } from './modules/favorites/favorites.module';
+import { InquiriesModule } from './modules/inquiries/inquiries.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnvironment } from './config/environment';
@@ -15,6 +16,7 @@ import { ListingsModule } from './modules/listings/listings.module';
     LocationsModule,
     ListingsModule,
     FavoritesModule,
+    InquiriesModule,
   ],
 })
 export class AppModule {}
