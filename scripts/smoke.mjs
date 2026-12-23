@@ -31,3 +31,23 @@ assert.deepEqual(await get('/api/health/ready'), { status: 'ok' });
 const document = await get('/docs-json');
 assert.equal(document.info.title, 'ISKAN Backend');
 assert.ok(document.paths['/api/health/ready'].get);
+for (const action of [
+  'login',
+  'refresh',
+  'logout',
+  'forgot-password',
+  'reset-password',
+  'google',
+]) {
+  assert.ok(document.paths['/api/auth/' + action].post);
+}
+assert.ok(
+  document.paths['/api/auth/me'].get.security.some((item) => item.bearer),
+);
+const me = await fetch(new URL('/api/auth/me', base), {
+  signal: AbortSignal.timeout(7000),
+});
+assert.equal(me.status, 401);
+console.log(
+  'Smoke passed: liveness, both databases, OpenAPI and protected profile.',
+);
