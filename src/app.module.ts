@@ -4,6 +4,7 @@ import { validateEnvironment } from './config/environment';
 import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { LocationsModule } from './modules/locations/locations.module';
+import { ListingsModule } from './modules/listings/listings.module';
 
 @Module({
   imports: [
@@ -11,6 +12,7 @@ import { LocationsModule } from './modules/locations/locations.module';
     HealthModule,
     AuthModule,
     LocationsModule,
+    ListingsModule,
   ],
 })
 export class AppModule {}
