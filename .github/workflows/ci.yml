@@ -1,0 +1,54 @@
+name: Backend CI
+
+'on':
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: iskan_ci_${{ github.run_id }}_${{ github.run_attempt }}
+      CI: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run env:init
+      - name: Verify local secrets are ignored
+        run: |
+          git check-ignore -q .env
+          git check-ignore -q .env.local
+          git check-ignore -q secrets/local.key
+          test -z "$(git ls-files .env)"
+          git ls-files --error-unmatch .env.example
+      - run: npm run lint
+      - run: npm run prisma:validate
+      - run: npm run build
+      - run: npm test
+      - name: Start MySQL, MongoDB and Mailpit
+        run: docker compose up --wait --wait-timeout 150
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+      - name: Seed database
+        run: npx prisma db seed
+      - name: Smoke test the compiled API
+        run: |
+          node dist/main.js &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          npm run test:smoke
+      - name: Remove CI containers and temporary volumes
+        if: always()
+        run: docker compose down --volumes
