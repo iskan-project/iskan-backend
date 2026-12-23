@@ -51,3 +51,7 @@ assert.equal(me.status, 401);
 console.log(
   'Smoke passed: liveness, both databases, OpenAPI and protected profile.',
 );
+
+if (process.env.GITHUB_ACTIONS === 'true' && process.env.COMPOSE_PROJECT_NAME?.startsWith('iskan_ci_')) {
+  await import('./scenarios.mjs');
+}
