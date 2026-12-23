@@ -32,8 +32,30 @@ describe('validateEnvironment', () => {
       HOST: '127.0.0.1',
       PORT: 3000,
       SWAGGER_ENABLED: true,
+      AUTO_APPROVE_LISTINGS_UNTIL: 0,
     });
   });
+
+  it('reads the absolute UTC deadline for automatic publication', () => {
+    const deadline = '2030-01-01T10:30:00Z';
+    const config = validateEnvironment({
+      ...databaseSettings,
+      AUTO_APPROVE_LISTINGS_UNTIL: deadline,
+    });
+    expect(config.AUTO_APPROVE_LISTINGS_UNTIL).toBe(Date.parse(deadline));
+  });
+
+  it.each(['true', '2030-02-30T10:30:00Z', '2030-01-01T10:30:00'])(
+    'rejects invalid approval deadline %s',
+    (value) => {
+      expect(() =>
+        validateEnvironment({
+          ...databaseSettings,
+          AUTO_APPROVE_LISTINGS_UNTIL: value,
+        }),
+      ).toThrow('AUTO_APPROVE_LISTINGS_UNTIL');
+    },
+  );
 
   it('accepts configured Cloudinary and rejects partial settings', () => {
     expect(() =>

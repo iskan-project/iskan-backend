@@ -26,6 +26,7 @@ export interface Environment {
   HOST: string;
   PORT: number;
   SWAGGER_ENABLED: boolean;
+  AUTO_APPROVE_LISTINGS_UNTIL: number;
 }
 
 function databaseUrl(value: unknown, key: string, protocols: string[]): string {
@@ -171,6 +172,25 @@ function cloudinarySettings(input: Record<string, unknown>) {
   };
 }
 
+function approvalDeadline(value: unknown): number {
+  if (value === undefined || value === '') return 0;
+  if (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)
+  ) {
+    const date = new Date(value);
+    if (
+      Number.isFinite(date.getTime()) &&
+      date.toISOString() === value.replace('Z', '.000Z')
+    ) {
+      return date.getTime();
+    }
+  }
+  throw new Error(
+    'AUTO_APPROVE_LISTINGS_UNTIL must be a UTC timestamp (YYYY-MM-DDTHH:mm:ssZ)',
+  );
+}
+
 export function validateEnvironment(
   input: Record<string, unknown>,
 ): Environment {
@@ -263,5 +283,8 @@ export function validateEnvironment(
     HOST: host,
     PORT: port,
     SWAGGER_ENABLED: swagger === 'true',
+    AUTO_APPROVE_LISTINGS_UNTIL: approvalDeadline(
+      input.AUTO_APPROVE_LISTINGS_UNTIL,
+    ),
   };
 }

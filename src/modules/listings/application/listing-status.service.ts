@@ -1,4 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Environment } from '../../../config/environment';
 import { activeLimitError } from '../domain/listing.rules';
 import { ownerSelect } from '../infrastructure/listing.projections';
 import {
@@ -10,7 +12,11 @@ import { ListingTransactions } from './listing-transactions';
 
 @Injectable()
 export class ListingStatusService {
-  constructor(private readonly repository: ListingTransactions) {}
+  constructor(
+    private readonly repository: ListingTransactions,
+    private readonly config: ConfigService<Environment, true>,
+  ) {}
+
   async submit(ownerId: string, id: string) {
     return this.repository.forOwner(ownerId, async (tx) => {
       await requireActiveOwner(tx, ownerId);
@@ -24,7 +30,14 @@ export class ListingStatusService {
       if (error) throw new ConflictException(error);
       return tx.listing.update({
         where: { id },
-        data: { status: 'PENDING_REVIEW', rejectionReason: null },
+        data: {
+          status:
+            Date.now() <
+            this.config.get('AUTO_APPROVE_LISTINGS_UNTIL', { infer: true })
+              ? 'PUBLISHED'
+              : 'PENDING_REVIEW',
+          rejectionReason: null,
+        },
         select: ownerSelect,
       });
     });
