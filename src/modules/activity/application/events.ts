@@ -1,15 +1,16 @@
 import { type Participant } from '../../../common/participant';
 
+export type Recipient = { id: string; email: string };
 export type Activity = { actorId: string; targetId: string; action: string };
 
 export type Outcome<T> = {
   result: T;
   activity: Activity;
-  recipients?: string[];
+  recipients?: Recipient[];
 };
 
 export abstract class Events {
-  abstract publish(activity: Activity, recipients: string[]): Promise<void>;
+  abstract publish(activity: Activity, recipients: Recipient[]): Promise<void>;
 }
 
 export function event<T>(
@@ -17,7 +18,7 @@ export function event<T>(
   targetId: string,
   action: string,
   result: T,
-  recipients: string[] = [],
+  recipients: Recipient[] = [],
 ) {
   return {
     result,

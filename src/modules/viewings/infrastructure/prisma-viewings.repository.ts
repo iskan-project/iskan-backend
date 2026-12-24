@@ -26,13 +26,13 @@ import { type ViewingsPort } from '../application/viewings.repository';
 async function contacts(tx: Tx, id: string, seekerId: string) {
   const listing = await tx.listing.findUniqueOrThrow({
     where: { id },
-    select: { owner: { select: { email: true } } },
+    select: { owner: { select: { id: true, email: true } } },
   });
   const seeker = await tx.user.findUniqueOrThrow({
     where: { id: seekerId },
-    select: { email: true },
+    select: { id: true, email: true },
   });
-  return [listing.owner.email, seeker.email];
+  return [listing.owner, seeker];
 }
 
 const viewing = {
