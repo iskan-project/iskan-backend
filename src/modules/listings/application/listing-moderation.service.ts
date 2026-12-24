@@ -1,3 +1,4 @@
+import { NotificationsService } from '../../notifications/application/notifications.service';
 import {
   BadRequestException,
   ConflictException,
@@ -28,6 +29,7 @@ export class ListingModerationService {
     private readonly repository: ListingTransactions,
     private readonly queries: ReviewQueue,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
   pending(query: PageDto) {
     return this.queries.pending(query);
@@ -92,7 +94,15 @@ export class ListingModerationService {
         return { result, event };
       },
     );
-    await this.audit.deliver(event);
+    await Promise.all([
+      this.audit.deliver(event),
+      this.notifications.notify(
+        result.ownerId,
+        event.id,
+        'LISTING_' + result.status,
+        id,
+      ),
+    ]);
     return result;
   }
 

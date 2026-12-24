@@ -63,7 +63,7 @@ export class PrismaInquiries extends ListingAccess implements InquiriesPort {
     return this.db.$transaction(async (tx) => {
       const row = await tx.inquiry.findFirst({
         where,
-        select: { seeker: { select: { email: true } } },
+        select: { seeker: { select: { id: true, email: true } } },
       });
       if (!row) throw new NotFoundException();
       const changed = await tx.inquiry.updateMany({
@@ -76,7 +76,7 @@ export class PrismaInquiries extends ListingAccess implements InquiriesPort {
         id,
         'INQUIRY_ANSWERED',
         await tx.inquiry.findUniqueOrThrow({ where: { id }, select: inquiry }),
-        [row.seeker.email],
+        [row.seeker],
       );
     });
   }

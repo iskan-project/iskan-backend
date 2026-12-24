@@ -157,6 +157,21 @@ export enum ListingSort {
 }
 
 export class SearchListingsDto extends PageDto {
+  @ApiPropertyOptional({ minimum: 1, example: 3 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  minRooms?: number;
+  @ApiPropertyOptional({ minimum: 1, example: 2 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  minBathrooms?: number;
+
   @ApiPropertyOptional({ maxLength: 191 })
   @IsOptional()
   @Transform(trim)

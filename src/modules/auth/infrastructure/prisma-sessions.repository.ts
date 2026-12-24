@@ -8,9 +8,10 @@ import type {
   NewSession,
 } from '../application/sessions.repository';
 const eligible = { status: UserStatus.ACTIVE, emailVerifiedAt: { not: null } };
-const currentUser = {
+export const currentUser = {
   id: true,
   fullName: true,
+  avatarUrl: true,
   email: true,
   role: true,
   status: true,
