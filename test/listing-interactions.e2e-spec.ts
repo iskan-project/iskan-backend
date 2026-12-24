@@ -1,3 +1,4 @@
+import { NotificationsService } from '../src/modules/notifications/application/notifications.service';
 import { Test } from '@nestjs/testing';
 import { type INestApplication } from '@nestjs/common';
 import { getConnectionToken } from '@nestjs/mongoose';
@@ -96,6 +97,12 @@ describe('Listing interactions and account management', () => {
   afterAll(async () => {
     try {
       if (!users.length) return;
+      await mongo
+        .collection<{ _id: string }>('user_history')
+        .deleteMany({ _id: { $in: users } });
+      await mongo
+        .collection('notifications')
+        .deleteMany({ recipientId: { $in: users } });
       const where = { seekerId: { in: users } };
       await db.favorite.deleteMany({ where });
       await db.inquiry.deleteMany({ where });
@@ -109,6 +116,166 @@ describe('Listing interactions and account management', () => {
         .deleteMany({ actorId: { $in: users } });
     } finally {
       await app?.close();
+    }
+  });
+  it('keeps one notification per event and recipient even after deletion', async () => {
+    const inbox = app.get(NotificationsService);
+    const notify = (event: string) =>
+      inbox.notify(seekerId, event, 'LISTING_PUBLISHED', listing);
+    await Promise.all([notify('first'), notify('first')]);
+    await notify('second');
+    const count = () => api(seeker, 'get', 'notifications/unread-count');
+    await count().expect(200, { count: 2 });
+    const page = await api(seeker, 'get', 'notifications?limit=1').expect(200);
+    expect(page.body).toMatchObject({ total: 2, totalPages: 2 });
+    expect(page.text).not.toContain(seekerId);
+    const item = 'notifications/' + page.body.items[0].id;
+    await api(secondSeeker, 'delete', item).expect(404);
+    await api(secondSeeker, 'patch', item + '/read').expect(404);
+    await api(seeker, 'patch', item + '/read').expect(200, { updated: 1 });
+    await api(seeker, 'patch', item + '/read').expect(200, { updated: 0 });
+    await count().expect(200, { count: 1 });
+    await api(seeker, 'patch', 'notifications/read-all').expect(200, {
+      updated: 1,
+    });
+    await count().expect(200, { count: 0 });
+    await api(seeker, 'delete', item).expect(204);
+    await notify('first');
+    await notify('second');
+    expect((await api(seeker, 'get', 'notifications')).body.total).toBe(1);
+  });
+
+  it('normalizes confirmed searches, distinguishes currencies and isolates history', async () => {
+    const path = 'search/history';
+    await request(app.getHttpServer())
+      .get('/api/' + path)
+      .expect(401);
+    await api(seeker, 'post', path).send({}).expect(400);
+    await api(seeker, 'post', path).send({ minPrice: 10 }).expect(400);
+    const initial = await api(seeker, 'post', path)
+      .send({ q: '  Gaza   City ', currency: 'USD' })
+      .expect(201);
+    const filters = { currency: 'USD', q: 'Gaza City' };
+    const repeated = await api(seeker, 'post', path).send(filters).expect(201);
+    expect(repeated.body.id).toBe(initial.body.id);
+    await api(seeker, 'post', path)
+      .send({ ...filters, currency: 'ILS' })
+      .expect(201);
+    await api(secondSeeker, 'post', path).send(filters).expect(201);
+    expect((await api(seeker, 'get', path)).body).toMatchObject([
+      { filters: { currency: 'ILS' } },
+      { filters },
+    ]);
+    const entry = path + '/' + repeated.body.id;
+    await api(secondSeeker, 'delete', entry).expect(404);
+    await api(seeker, 'delete', entry).expect(204);
+    expect((await api(seeker, 'get', path)).body).toHaveLength(1);
+    await api(seeker, 'delete', path).expect(204);
+    await api(seeker, 'get', path).expect(200, []);
+    expect((await api(secondSeeker, 'get', path)).body).toHaveLength(1);
+    await api(secondSeeker, 'delete', path).expect(204);
+  });
+
+  it('keeps only the latest twenty searches and treats Mongo expressions as text', async () => {
+    const path = 'search/history';
+    for (let n = 0; n < 21; n++) {
+      await api(seeker, 'post', path)
+        .send({ q: '$area' + n })
+        .expect(201);
+    }
+    const rows = await api(seeker, 'get', path).expect(200);
+    expect(rows.body).toHaveLength(20);
+    expect(rows.body[0].filters.q).toBe('$area20');
+    expect(rows.body[19].filters.q).toBe('$area1');
+    await api(seeker, 'delete', path).expect(204);
+  });
+
+  it('orders available favorites, personalizes results and removes hidden cards from history', async () => {
+    const first = await db.listing.findUniqueOrThrow({
+      where: { id: listing },
+    });
+    const second = await db.listing.create({
+      data: {
+        title: 'Another Fixture',
+        ownerId: first.ownerId,
+        areaId: first.areaId,
+        areaSqm: 80,
+        price: 900,
+        currency: 'USD',
+        description: 'Another',
+        propertyType: 'APARTMENT',
+        listingType: 'SALE',
+        status: 'PUBLISHED',
+        detailedAddress: 'private fixture',
+        createdAt: new Date(first.createdAt.getTime() + 1000),
+      },
+    });
+    const history = 'history/views';
+    const visit = (listingId: string) =>
+      api(seeker, 'post', history).send({ listingId });
+    const recommended = 'listings/recommended?limit=2';
+    try {
+      expect(
+        (await api(seeker, 'get', recommended).expect(200)).body[0].id,
+      ).toBe(second.id);
+      await api(seeker, 'post', 'search/history')
+        .send({
+          areaId: first.areaId,
+          listingType: 'RENT',
+          propertyType: 'APARTMENT',
+        })
+        .expect(201);
+      expect(
+        (await api(seeker, 'get', recommended).expect(200)).body,
+      ).toMatchObject([{ id: listing }, { id: second.id }]);
+      for (const id of [listing, second.id]) {
+        await api(seeker, 'put', 'favorites/' + id).expect(200);
+        await visit(id).expect(201);
+      }
+      await visit(listing).expect(201);
+      await api(secondSeeker, 'post', history)
+        .send({ listingId: listing })
+        .expect(201);
+      const views = await api(seeker, 'get', history).expect(200);
+      expect(views.body).toMatchObject([
+        { listingId: listing },
+        { listingId: second.id },
+      ]);
+      expect(views.text).not.toContain('private fixture');
+      await api(seeker, 'get', 'favorites?sort=PRICE_ASC').expect(400);
+      const saved = (order: string) =>
+        api(
+          seeker,
+          'get',
+          'favorites?q=Fixture&currency=USD&sort=PRICE_' + order,
+        );
+      expect((await saved('ASC').expect(200)).body).toMatchObject({
+        total: 2,
+        items: [{ listingId: listing }, { listingId: second.id }],
+      });
+      expect((await saved('DESC').expect(200)).body.items[0].listingId).toBe(
+        second.id,
+      );
+      await db.listing.update({
+        where: { id: second.id },
+        data: { status: 'HIDDEN' },
+      });
+      await visit(second.id).expect(404);
+      expect((await api(seeker, 'get', history)).body).toMatchObject([
+        { listingId: listing },
+      ]);
+      expect((await saved('DESC')).body.total).toBe(1);
+      expect((await api(seeker, 'get', recommended)).text).not.toContain(
+        second.id,
+      );
+      await api(seeker, 'delete', history).expect(204);
+      await api(seeker, 'get', history).expect(200, []);
+      expect((await api(secondSeeker, 'get', history)).body).toHaveLength(1);
+    } finally {
+      await api(seeker, 'delete', 'search/history');
+      await api(secondSeeker, 'delete', history);
+      await db.favorite.deleteMany({ where: { seekerId } });
+      await db.listing.delete({ where: { id: second.id } });
     }
   });
   it('keeps favorites private and masks unavailable inventory', async () => {
@@ -151,6 +318,14 @@ describe('Listing interactions and account management', () => {
     expect((await api(seeker, 'get', 'inquiries')).body.items[0].answer).toBe(
       'Yes',
     );
+    expect(
+      (await api(seeker, 'get', 'notifications')).body.items,
+    ).toContainEqual(
+      expect.objectContaining({
+        action: 'INQUIRY_ANSWERED',
+        targetId: q.body.id,
+      }),
+    );
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ to: seekerId + '@example.com' }),
     );
@@ -174,6 +349,14 @@ describe('Listing interactions and account management', () => {
     expect((await api(seeker, 'get', path)).body.detailedAddress).toBe(
       'private fixture',
     );
+    const alerts = await api(seeker, 'get', 'notifications').expect(200);
+    expect(alerts.body.items).toContainEqual(
+      expect.objectContaining({
+        action: 'VIEWING_ACCEPTED',
+        targetId: v.body.id,
+      }),
+    );
+    expect(alerts.text).not.toContain('private fixture');
     await api(seeker, 'patch', path + '/cancel').expect(200);
     expect((await api(seeker, 'get', path)).text).not.toContain(
       'private fixture',
