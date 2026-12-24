@@ -19,7 +19,7 @@ import {
 } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
-import { Page } from '../../../common/dto/page.dto';
+import { FavoritesQuery } from './favorites-query.dto';
 import { FavoritesService } from '../application/favorites.service';
 
 @Controller()
@@ -57,7 +57,10 @@ export class FavoritesController {
   @Header('Cache-Control', 'private, no-store')
   @Roles(Role.SEEKER)
   @ApiOperation({ summary: 'List saved listings with availability' })
-  favorites(@Req() req: AuthenticatedRequest, @Query() pagination: Page) {
+  favorites(
+    @Req() req: AuthenticatedRequest,
+    @Query() pagination: FavoritesQuery,
+  ) {
     return this.service.favorites(req.user, pagination);
   }
 }

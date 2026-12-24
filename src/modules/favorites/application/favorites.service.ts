@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import type { FavoritesQuery } from '../presentation/favorites-query.dto';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { type Participant } from '../../../common/participant';
-import { type PageSpec } from '../../../common/pagination';
 import { Events, publishAfterCommit } from '../../activity/application/events';
 import { FavoritesPort } from './favorites.repository';
 
@@ -19,7 +19,9 @@ export class FavoritesService {
     return publishAfterCommit(this.events, this.store.remove(actor, id));
   }
 
-  favorites(actor: Participant, pagination: PageSpec) {
+  favorites(actor: Participant, pagination: FavoritesQuery) {
+    if (pagination.sort && pagination.sort !== 'NEWEST' && !pagination.currency)
+      throw new BadRequestException('Currency is required for price sorting');
     return this.store.favorites(actor, pagination);
   }
 }
