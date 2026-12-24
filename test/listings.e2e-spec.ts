@@ -95,6 +95,10 @@ describe('Listings, images, review and public search', () => {
       price?: number;
       currency?: 'USD' | 'ILS';
       areaSqm?: number;
+      rooms?: number | null;
+      bathrooms?: number | null;
+      areaId?: string;
+      propertyType?: 'LAND';
     } = {},
   ) {
     const result = await prisma.listing.create({
@@ -183,6 +187,9 @@ describe('Listings, images, review and public search', () => {
     if (!prisma || !users.length) return;
     jest.restoreAllMocks();
     if (adminId) {
+      await mongo
+        .collection('notifications')
+        .deleteMany({ recipientId: { $in: users } });
       await mongo.collection('audit_logs').deleteMany({ adminId });
       await prisma.auditOutbox.deleteMany({ where: { adminId } });
     }
@@ -200,6 +207,136 @@ describe('Listings, images, review and public search', () => {
     await app?.close();
   });
 
+  it('updates only the current account name and rejects extra fields', async () => {
+    const profile = (method: 'get' | 'patch', token = seekerToken) =>
+      request(app.getHttpServer())
+        [method]('/api/auth/me')
+        .set('Authorization', 'Bearer ' + token);
+    await profile('patch').send({ fullName: '    ' }).expect(400);
+    for (const field of ['email', 'role', 'status', 'id', 'avatarUrl']) {
+      await profile('patch')
+        .send({ fullName: 'Test name', [field]: 'ADMIN' })
+        .expect(400);
+    }
+    await profile('patch').send({ fullName: '  أحمد   علي  ' }).expect(200);
+    expect((await profile('get')).body).toMatchObject({
+      fullName: 'أحمد علي',
+      role: 'SEEKER',
+    });
+    expect((await profile('get', ownerToken)).body.fullName).toBe(
+      'E2E listing fixture',
+    );
+  });
+
+  it('replaces the avatar only after saving and keeps storage identifiers private', async () => {
+    const path = '/api/auth/me/avatar';
+    const avatar = (buffer = png) =>
+      request(app.getHttpServer())
+        .post(path)
+        .set('Authorization', 'Bearer ' + ownerToken)
+        .attach('file', buffer, {
+          filename: 'photo.png',
+          contentType: 'image/png',
+        });
+    await avatar(Buffer.from('invalid file content')).expect(400);
+    await avatar(Buffer.alloc(5 * 1024 * 1024 + 1)).expect(413);
+    expect(upload).not.toHaveBeenCalled();
+    const first = await avatar().expect(200);
+    expect(first.body).not.toHaveProperty('avatarPublicId');
+    const oldId = upload.mock.calls[0][2];
+    upload.mockRejectedValueOnce(new ServiceUnavailableException());
+    await avatar().expect(503);
+    expect(destroy).toHaveBeenCalledWith(upload.mock.calls[1][2]);
+    expect(destroy).not.toHaveBeenCalledWith(oldId);
+    const profile = await request(app.getHttpServer())
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer ' + ownerToken)
+      .expect(200);
+    expect(profile.body.avatarUrl).toBe(first.body.avatarUrl);
+    const next = await avatar().expect(200);
+    expect(next.body.avatarUrl).not.toBe(first.body.avatarUrl);
+    expect(destroy).toHaveBeenCalledWith(oldId);
+    const deleted = await request(app.getHttpServer())
+      .delete(path)
+      .set('Authorization', 'Bearer ' + ownerToken)
+      .expect(200);
+    expect(deleted.body.avatarUrl).toBeNull();
+    expect(destroy).toHaveBeenCalledWith(upload.mock.calls[2][2]);
+  });
+
+  it('filters rooms and bathrooms before counting and paging', async () => {
+    const match = await fixture('PUBLISHED', 0);
+    await fixture('PUBLISHED', 0, { rooms: 2 });
+    await fixture('PUBLISHED', 0, { bathrooms: 1 });
+    await fixture('PUBLISHED', 0, {
+      propertyType: 'LAND',
+      rooms: null,
+      bathrooms: null,
+    });
+    const page = await publicGet(
+      '?q=' + title + '&minRooms=3&minBathrooms=2&limit=1',
+    ).expect(200);
+    expect(page.body).toMatchObject({
+      total: 1,
+      totalPages: 1,
+      items: [{ id: match }],
+    });
+    for (const query of ['minRooms=1.5', 'minBathrooms=-1', 'minRooms=0']) {
+      await publicGet('?' + query).expect(400);
+    }
+  });
+
+  it('returns Arabic and English suggestions without hidden titles', async () => {
+    const visible = await fixture('PUBLISHED', 0);
+    await fixture('HIDDEN', 0);
+    const find = (q: string) =>
+      request(app.getHttpServer()).get('/api/search/suggestions').query({ q });
+    await find('غ').expect(400);
+    for (const q of ['غزة', 'Gaza']) {
+      const result = await find(q).expect(200);
+      expect(result.body).toContainEqual(
+        expect.objectContaining({ type: 'AREA', name: q }),
+      );
+    }
+    await find(title).expect(200, [
+      { id: visible, name: title, type: 'LISTING' },
+    ]);
+  });
+
+  it('counts public listings at area centers and keeps unmapped listings searchable', async () => {
+    const mapped = await prisma.area.findFirstOrThrow({
+      where: { nameEn: 'Gaza' },
+    });
+    const unknown = await prisma.area.findFirstOrThrow({
+      where: { latitude: null, longitude: null },
+    });
+    const sale = await fixture('PUBLISHED', 0, { areaId: mapped.id });
+    await fixture('PUBLISHED', 0, { areaId: mapped.id, listingType: 'RENT' });
+    await fixture('HIDDEN', 0, { areaId: mapped.id });
+    const other = await fixture('PUBLISHED', 0, { areaId: unknown.id });
+    const bounds = '/map?west=34.2&east=34.6&south=31.2&north=31.6';
+    await publicGet('/map?west=35&east=34&south=31&north=32').expect(400);
+    await publicGet('/map?west=34&east=35&south=32&north=31').expect(400);
+    for (const type of ['SALE', 'RENT']) {
+      const result = await publicGet(bounds + '&listingType=' + type).expect(
+        200,
+      );
+      expect(result.body).toContainEqual(
+        expect.objectContaining({
+          areaId: mapped.id,
+          count: 1,
+          latitude: mapped.latitude,
+          longitude: mapped.longitude,
+        }),
+      );
+      expect(result.text).not.toContain(unknown.id);
+      expect(result.text).not.toContain(sale);
+      expect(result.text).not.toContain('detailedAddress');
+    }
+    expect((await publicGet('?q=' + title)).body.items).toContainEqual(
+      expect.objectContaining({ id: other }),
+    );
+  });
   it('scopes the owner index by account and status and excludes deleted listings', async () => {
     const id = await draft();
     await fixture('PUBLISHED', 5);
@@ -381,6 +518,13 @@ describe('Listings, images, review and public search', () => {
       .expect(200);
     await owner('post', '/' + id + '/submit').expect(200);
     await admin('post', '/' + id + '/approve').expect(200);
+    const inbox = await request(app.getHttpServer())
+      .get('/api/notifications')
+      .set('Authorization', 'Bearer ' + ownerToken)
+      .expect(200);
+    expect(inbox.body.items).toContainEqual(
+      expect.objectContaining({ action: 'LISTING_PUBLISHED', targetId: id }),
+    );
     const detail = await publicGet('/' + id).expect(200);
     expect(detail.body).toMatchObject({
       status: 'PUBLISHED',

@@ -12,7 +12,7 @@ export type AccountProfile = Pick<
   | 'status'
   | 'emailVerifiedAt'
   | 'createdAt'
->;
+> & { avatarUrl?: string | null };
 export type Registration = {
   fullName: string;
   email: string;

@@ -1,3 +1,6 @@
+import { DiscoveryService } from '../application/discovery.service';
+import { RecommendationsService } from '../application/recommendations.service';
+import { MapQuery, RecommendationsQuery } from './discovery.dto';
 import {
   Body,
   Controller,
@@ -64,7 +67,11 @@ import {
 @ApiTags('Listings')
 @Controller('listings')
 export class PublicListingsController {
-  constructor(private readonly listings: ListingSearchService) {}
+  constructor(
+    private readonly discovery: DiscoveryService,
+    private readonly recommendations: RecommendationsService,
+    private readonly listings: ListingSearchService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -74,6 +81,37 @@ export class PublicListingsController {
   @ApiBadRequestResponse({ description: 'Invalid filters' })
   search(@Query() query: SearchListingsDto) {
     return this.listings.search(query);
+  }
+
+  @Get('map')
+  @ApiOkResponse({
+    schema: {
+      example: [
+        {
+          areaId: '849bc746-cc7b-427e-a90d-638878592324',
+          nameAr: 'غزة',
+          nameEn: 'Gaza',
+          latitude: 31.502,
+          longitude: 34.467,
+          count: 3,
+        },
+      ],
+    },
+  })
+  map(@Query() query: MapQuery) {
+    return this.discovery.map(query);
+  }
+
+  @Get('recommended')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: PublicListingResponse, isArray: true })
+  recommended(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: RecommendationsQuery,
+  ) {
+    return this.recommendations.recommend(req.user.id, query.limit);
   }
 
   @Get(':id')

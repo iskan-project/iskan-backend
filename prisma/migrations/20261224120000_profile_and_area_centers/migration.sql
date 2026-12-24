@@ -1,0 +1,7 @@
+ALTER TABLE `User`
+  ADD COLUMN `avatarUrl` TEXT NULL,
+  ADD COLUMN `avatarPublicId` VARCHAR(191) NULL;
+
+ALTER TABLE `Area`
+  ADD COLUMN `latitude` DOUBLE NULL,
+  ADD COLUMN `longitude` DOUBLE NULL;

@@ -169,6 +169,7 @@ export class SessionController {
       type: 'object',
       properties: {
         ...userFields,
+        avatarUrl: { type: 'string', nullable: true, format: 'uri' },
         status: { type: 'string', example: 'ACTIVE' },
         emailVerifiedAt: { type: 'string', format: 'date-time' },
         createdAt: { type: 'string', format: 'date-time' },

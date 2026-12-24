@@ -1,3 +1,5 @@
+import type { Prisma } from '../../../generated/prisma/client';
+import type { FavoritesQuery } from '../presentation/favorites-query.dto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import {
@@ -5,7 +7,7 @@ import {
   publicSelect,
 } from '../../listings/infrastructure/listing.projections';
 import { type Participant } from '../../../common/participant';
-import { type PageSpec, range, pageOf } from '../../../common/pagination';
+import { range, pageOf } from '../../../common/pagination';
 import { ListingAccess } from '../../listings/infrastructure/listing-access';
 import { event } from '../../activity/application/events';
 import { type FavoritesPort } from '../application/favorites.repository';
@@ -35,13 +37,40 @@ export class PrismaFavorites extends ListingAccess implements FavoritesPort {
     return event(actor, listingId, 'FAVORITE_REMOVED', { listingId });
   }
 
-  async favorites(actor: Participant, pagination: PageSpec) {
-    const where = { seekerId: actor.id };
+  async favorites(actor: Participant, pagination: FavoritesQuery) {
+    const { q, currency, sort, page, limit } = pagination;
+    const where = {
+      seekerId: actor.id,
+      ...(q || currency
+        ? {
+            listing: {
+              ...publicWhere,
+              currency,
+              ...(q
+                ? {
+                    OR: [
+                      { title: { contains: q } },
+                      { description: { contains: q } },
+                    ],
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
+    const orderBy: Prisma.FavoriteOrderByWithRelationInput[] = [
+      { createdAt: 'desc' },
+      { listingId: 'asc' },
+    ];
+    if (sort === 'PRICE_ASC' || sort === 'PRICE_DESC')
+      orderBy.unshift({
+        listing: { price: sort === 'PRICE_ASC' ? 'asc' : 'desc' },
+      });
     const [rows, total] = await this.db.$transaction([
       this.db.favorite.findMany({
         where,
         ...range(pagination),
-        orderBy: [{ createdAt: 'desc' }, { listingId: 'asc' }],
+        orderBy,
         select: { listingId: true, createdAt: true },
       }),
       this.db.favorite.count({ where }),
@@ -58,7 +87,7 @@ export class PrismaFavorites extends ListingAccess implements FavoritesPort {
         listing: index.get(r.listingId) ?? null,
       })),
       total,
-      pagination,
+      { page, limit },
     );
   }
 }

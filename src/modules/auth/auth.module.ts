@@ -1,3 +1,7 @@
+import { ProfileController } from './presentation/profile.controller';
+import { ProfileService } from './application/profile.service';
+import { ImageStorage } from '../listings/application/image-storage';
+import { CloudinaryImageStorage } from '../listings/infrastructure/cloudinary-image.storage';
 import { AccountsRepository } from './application/accounts.repository';
 import { PrismaAccountsRepository } from './infrastructure/prisma-accounts.repository';
 import { TokensRepository } from './application/tokens.repository';
@@ -40,6 +44,8 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
     RateLimitModule,
   ],
   providers: [
+    ProfileService,
+    { provide: ImageStorage, useClass: CloudinaryImageStorage },
     { provide: AccountsRepository, useClass: PrismaAccountsRepository },
     { provide: TokensRepository, useClass: PrismaTokensRepository },
     { provide: SessionsRepository, useClass: PrismaSessionsRepository },
@@ -55,6 +61,11 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
     GoogleLoginService,
   ],
   exports: [JwtAuthGuard, RolesGuard, SessionService],
-  controllers: [AuthController, SessionController, RecoveryController],
+  controllers: [
+    ProfileController,
+    AuthController,
+    SessionController,
+    RecoveryController,
+  ],
 })
 export class AuthModule {}

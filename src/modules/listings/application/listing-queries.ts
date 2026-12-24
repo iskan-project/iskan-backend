@@ -17,7 +17,9 @@ type Page<T> = {
   limit: number;
   totalPages: number;
 };
-type PublicListing = Prisma.ListingGetPayload<{ select: typeof publicSelect }>;
+export type PublicListing = Prisma.ListingGetPayload<{
+  select: typeof publicSelect;
+}>;
 type OwnerListing = Prisma.ListingGetPayload<{ select: typeof ownerSelect }>;
 type AdminListing = Prisma.ListingGetPayload<{ select: typeof adminSelect }>;
 

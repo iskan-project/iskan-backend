@@ -12,6 +12,26 @@ const prisma = new PrismaClient({
   adapter: new PrismaMariaDb(databaseUrl),
 });
 
+// Approximate locality centers only. Leave unverified areas off the map.
+const areaCenters: Record<string, [number, number]> = {
+  Gaza: [31.502, 34.467],
+  Jabalia: [31.528, 34.483],
+  'Beit Lahia': [31.55, 34.5],
+  'Beit Hanoun': [31.539, 34.537],
+  'Khan Yunis': [31.344, 34.303],
+  Rafah: [31.273, 34.259],
+  'Deir Al-Balah': [31.419, 34.352],
+  'Al-Mughraqa': [31.468, 34.41],
+  'Al-Musaddar': [31.414, 34.375],
+  'Wadi Al-Salqa': [31.388, 34.356],
+  'Al-Qarara': [31.373, 34.339],
+  'Bani Suheila': [31.343, 34.325],
+  'Abasan Al-Kabira': [31.323, 34.347],
+  Khuzaa: [31.307, 34.361],
+  'Al-Nuseirat Camp': [31.448, 34.393],
+  'Al-Bureij Camp': [31.44, 34.403],
+};
+
 const governorates = [
   { nameAr: 'شمال غزة', nameEn: 'North Gaza' },
   { nameAr: 'غزة', nameEn: 'Gaza' },
@@ -194,7 +214,8 @@ async function main() {
     const areas = areasByGovernorate[governorate.nameAr] ?? [];
 
     for (const [nameAr, nameEn] of areas) {
-      await prisma.area.upsert({
+      const area = await prisma.area.upsert({
+        select: { id: true },
         where: {
           governorateId_nameAr: {
             governorateId: savedGovernorate.id,
@@ -209,6 +230,13 @@ async function main() {
         },
       });
 
+      const center = areaCenters[nameEn];
+      if (center) {
+        await prisma.area.updateMany({
+          where: { id: area.id, latitude: null, longitude: null },
+          data: { latitude: center[0], longitude: center[1] },
+        });
+      }
       areaCount++;
     }
   }

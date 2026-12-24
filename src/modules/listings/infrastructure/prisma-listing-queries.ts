@@ -72,6 +72,8 @@ export class PrismaListingQueries
     const where: Prisma.ListingWhereInput = {
       ...publicWhere,
       propertyType: query.propertyType,
+      ...(query.minRooms ? { rooms: { gte: query.minRooms } } : {}),
+      ...(query.minBathrooms ? { bathrooms: { gte: query.minBathrooms } } : {}),
       listingType: query.listingType,
       currency: query.currency,
       areaId: query.areaId,
