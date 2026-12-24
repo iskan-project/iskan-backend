@@ -254,6 +254,7 @@ describe('SessionService', () => {
       user: { status: 'ACTIVE', emailVerifiedAt: { not: null } },
     });
     expect(Object.keys(select.user.select).sort()).toEqual([
+      'avatarUrl',
       'createdAt',
       'email',
       'emailVerifiedAt',

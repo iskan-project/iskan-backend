@@ -150,6 +150,7 @@ describe('Login and sessions', () => {
     const profile = await me(pair.accessToken).expect(200);
     expect(profile.body).toEqual({
       ...response.body.user,
+      avatarUrl: null,
       status: 'ACTIVE',
       createdAt: expect.any(String),
       emailVerifiedAt: expect.any(String),
