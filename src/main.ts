@@ -11,7 +11,10 @@ async function bootstrap(): Promise<void> {
 
   configureHttp(app, config.get('SWAGGER_ENABLED', { infer: true }));
   app.enableCors({
-    origin: /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i,
+    origin: [
+      /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i,
+      'https://iskan-web.vercel.app',
+    ],
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
     credentials: true,
